@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OneMoreFloor balance viewer</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --surface-2: #efefed;
+    --border: #dcdcd8;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #ececea;
+    --accent: #257de0;
+    --edited: #b35c00;
+    --bad: #c62828;
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+    --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --surface-2: #242424; --border: #333333;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a; --accent: #338ced;
+      --edited: #f0a24a; --bad: #ef6b6b;
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+      --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --surface-2: #242424; --border: #333333;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a; --accent: #338ced;
+    --edited: #f0a24a; --bad: #ef6b6b;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    min-height: 100vh; background: var(--surface-0); color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 20px;
+    background: var(--surface-1); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); }
+  select, input[type=number], input[type=text] {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px;
+  }
+  input[type=number] { width: 72px; }
+  input.invalid { border-color: var(--bad); }
+  button {
+    font: inherit; color: var(--text-primary); background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  }
+  button:hover { border-color: var(--text-secondary); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.small { padding: 0 7px; font-size: 12px; }
+  .spacer { flex: 1; }
+  .hint { color: var(--text-secondary); font-size: 12px; }
+  .layout { display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 16px 20px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin-top: 8px; font-size: 13px; }
+  .facts dt { color: var(--text-secondary); }
+  .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .notice { border-left: 3px solid var(--edited); padding: 4px 10px; margin: 8px 0; font-size: 13px; color: var(--text-secondary); }
+  .bundle { border-top: 1px solid var(--grid); padding: 8px 0; }
+  .bundle:first-of-type { border-top: 0; }
+  .bundle .name { font-weight: 600; }
+  .bundle .desc { color: var(--text-secondary); font-size: 12px; }
+  .effects { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { font-size: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; background: var(--surface-2); }
+  .chip.muted { opacity: .55; }
+  .chip.warn { border-color: var(--edited); }
+  .stepper { display: inline-flex; align-items: center; gap: 4px; }
+  .stepper output { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  tr.absent td { color: var(--text-secondary); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
+  .sub { display: block; font-size: 12px; color: var(--text-secondary); }
+  .was { display: block; font-size: 12px; color: var(--edited); }
+  .edited { color: var(--edited); }
+  .tag { font-size: 11px; border-radius: 4px; padding: 0 5px; border: 1px solid var(--border); margin-right: 3px; white-space: nowrap; }
+  .chain { white-space: nowrap; }
+  .chain .arrow { color: var(--text-secondary); margin: 0 3px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 10px; }
+  .legend button { background: none; border: 0; padding: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
+  .legend button.off { color: var(--text-secondary); text-decoration: line-through; }
+  .legend button.off .swatch { opacity: .3; }
+  .chart-wrap { position: relative; }
+  svg.chart { width: 100%; height: 340px; display: block; touch-action: none; }
+  svg.chart text { fill: var(--text-secondary); font-size: 11px; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); min-width: 150px; display: none;
+  }
+  .tooltip .t-head { color: var(--text-secondary); margin-bottom: 4px; }
+  .tooltip .t-row { display: flex; gap: 8px; align-items: center; }
+  .tooltip .t-row strong { min-width: 34px; text-align: right; }
+  .grid-table td { cursor: pointer; text-align: right; }
+  .grid-table td.current { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .grid-table td.absent { color: var(--text-secondary); opacity: .6; }
+  .curve-row { display: grid; grid-template-columns: 70px 1fr auto; gap: 6px; align-items: center; margin: 4px 0; }
+  .curve-row input { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .drop { outline: 3px dashed var(--accent); outline-offset: -8px; }
+  details summary { cursor: pointer; color: var(--text-secondary); }
+  #lock { display: none; }
+  .viz-root.locked > :not(#lock) { display: none !important; }
+  .viz-root.locked #lock { display: block; max-width: 380px; margin: 12vh auto; }
+  #lock h2 { margin: 0 0 6px; font-size: 18px; }
+  #lock form { display: grid; gap: 10px; margin-top: 12px; }
+  #lock input[type=password] { padding: 6px 8px; font-size: 14px; }
+  #lockError { color: var(--bad); min-height: 1.2em; }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+  <div id="lock" class="panel">
+    <h2>Balance viewer</h2>
+    <div class="hint">The balance numbers on this page are encrypted. Enter the password to open them.</div>
+    <form id="lockForm">
+      <input id="lockPassword" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" autofocus>
+      <label><input id="lockRemember" type="checkbox"> Remember on this device</label>
+      <button id="lockButton" type="submit">Open</button>
+      <div id="lockError" role="alert"></div>
+    </form>
+  </div>
+  <header>
+    <h1>Balance viewer</h1>
+    <label class="inline">Dump <select id="dumpSelect"></select></label>
+    <label class="inline">Compare with <select id="compareSelect"></select></label>
+    <label class="inline"><button id="openBtn" type="button">Open dump…</button><input id="fileInput" type="file" accept=".txt" multiple hidden></label>
+    <span class="hint">or drop a dump file anywhere</span>
+    <span class="spacer"></span>
+    <button id="resetAll" type="button" title="Clear modifiers, what-if edits and inputs">Reset everything</button>
+    <button id="themeBtn" type="button">Theme</button>
+    <button id="lockBtn" type="button" title="Forget the saved password on this device" hidden>Lock</button>
+  </header>
+
+  <div id="empty" class="panel" style="margin:20px; display:none">
+    No dump loaded. Run <code>Tools/BalanceViewer/Update-Dumps.ps1</code> to pack the dumps in Tools/BalanceData, or drop a dump file here.
+  </div>
+
+  <div class="layout" id="layout">
+    <aside>
+      <section class="panel">
+        <h2>Level</h2>
+        <div class="row" id="worldRow"><label class="inline">World <select id="worldSelect"></select></label></div>
+        <div class="row">
+          <label class="inline">Depth</label>
+          <button class="small" type="button" id="depthDown" aria-label="Previous depth">−</button>
+          <input type="number" id="depthInput" min="1" max="50" step="1">
+          <button class="small" type="button" id="depthUp" aria-label="Next depth">+</button>
+        </div>
+        <div class="row"><label class="inline">Floor</label><span id="floorButtons" class="row" style="margin:0"></span></div>
+        <div class="row">
+          <label class="inline"><input type="checkbox" id="overrideOn"> Set the difficulty directly</label>
+          <input type="number" id="overrideValue" step="1">
+        </div>
+        <div class="hint">Difficulty = (depth − 1) × 10 + (floor − 1), plus the depth's offsets. Enemies use the enemy difficulty.</div>
+        <dl class="facts" id="levelFacts"></dl>
+        <div id="levelNotices"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Player</h2>
+        <div class="row"><label class="inline">Weapon <select id="weaponSelect"></select></label></div>
+        <div class="row">
+          <label class="inline">Seconds between shots <input type="number" id="fireInterval" step="0.01" min="0.01"></label>
+        </div>
+        <div class="row"><label class="inline">Max health <input type="number" id="playerHealth" step="1" min="1"></label></div>
+        <dl class="facts" id="playerFacts"></dl>
+      </section>
+
+      <section class="panel">
+        <h2>Run modifiers</h2>
+        <div class="hint">Stacks add up the way the game does: (base + all Adds) × all Multiplies.</div>
+        <dl class="facts" id="totalsFacts"></dl>
+        <div class="row"><label class="inline"><input type="checkbox" id="includeUnwired"> Count Enemy max health modifiers</label></div>
+        <div class="hint">The game doesn't apply Enemy max health to enemies yet, so it's off by default.</div>
+        <div id="bundleList"></div>
+        <details style="margin-top:8px" open>
+          <summary>Custom effects (what-if)</summary>
+          <div id="customList"></div>
+          <button type="button" id="addCustom" class="small" style="margin-top:6px">Add effect</button>
+        </details>
+      </section>
+    </aside>
+
+    <main>
+      <section class="panel">
+        <h2 id="tableTitle">Enemies on this floor</h2>
+        <div id="defaultsNotice"></div>
+        <div style="overflow-x:auto"><table id="enemyTable"></table></div>
+        <div class="hint" style="margin-top:6px">
+          Base health and damage are editable (what-if). Time to kill counts the first shot at 0 s and leaves out reloads, misses and heat.
+          Hits on you go through Enemy damage dealt, then Player damage taken; neither can go below 0.
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Across the depths</h2>
+        <div class="row">
+          <label class="inline">Show <select id="metricSelect"></select></label>
+          <span class="hint" id="chartHint"></span>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="chart-wrap" id="chartWrap">
+          <svg class="chart" id="chart" role="img" aria-label="Chart of the selected value for each enemy across depths and floors"></svg>
+          <div class="tooltip" id="tooltip"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Table view</h2>
+        <div class="row"><label class="inline">Enemy <select id="gridEnemy"></select></label><span class="hint">Faded = doesn't spawn there. Click a cell to go to that floor.</span></div>
+        <div style="overflow-x:auto"><table class="grid-table" id="gridTable"></table></div>
+      </section>
+
+      <section class="panel">
+        <h2>Scaling curves (what-if)</h2>
+        <div class="hint">Keys as <code>(difficulty, multiplier)</code>, linear between keys and flat past the ends. An empty curve means ×1.
+          "Copy C++" gives the lines for the balance commandlet's <code>-ApplyScaling</code>.</div>
+        <div id="curveList"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script src="dumps.js" onerror="window.OMF_DUMPS = window.OMF_DUMPS || {}"></script>
+<script src="dumps.enc.js" onerror="window.OMF_DUMPS_ENC = null"></script>
+<script src="balance.js"></script>
+<script>
+// Runs once the dumps are in window.OMF_DUMPS (straight away, or after the password on the published page).
+window.OMFStartViewer = function () {
+  'use strict';
+  const B = window.OMFBalance;
+  const $ = (id) => document.getElementById(id);
+  const STORE = 'omf.balanceViewer.v1';
+
+  // ── Dumps ───────────────────────────────────────────────────────────────
+  const dumps = Object.assign({}, window.OMF_DUMPS || {});
+  try { Object.assign(dumps, JSON.parse(localStorage.getItem(STORE + '.dropped') || '{}')); } catch (e) { /* ignore */ }
+  const models = {};
+  function modelFor(name) {
+    if (!name || !dumps[name]) return null;
+    if (!models[name]) models[name] = B.buildModel(dumps[name]);
+    return models[name];
+  }
+  /** Older dumps have no class defaults or modifiers: borrow them from the newest dump that does. */
+  function withDefaults(name) {
+    const m = modelFor(name);
+    if (!m || m.hasDefaults) return m;
+    const donor = Object.keys(dumps).sort().reverse().find((n) => modelFor(n).hasDefaults);
+    if (!donor) return m;
+    const d = modelFor(donor);
+    return Object.assign({}, m, { enemies: d.enemies, weapons: d.weapons, player: d.player, bundles: d.bundles, borrowedFrom: donor });
+  }
+
+  // ── State ───────────────────────────────────────────────────────────────
+  const defaultState = () => ({
+    dump: null, compare: '', world: 0, depth: 1, floor: 1, overrideOn: false, overrideValue: 0,
+    weapon: null, fireInterval: null, playerHealth: null, stacks: {}, custom: [], includeUnwired: false,
+    metric: 'health', gridEnemy: null, hidden: [], scalingEdits: {}, baseEdits: {}, newest: null,
+  });
+  let state = defaultState();
+  try { state = Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) { /* ignore */ }
+  const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+
+  const METRICS = {
+    health: { label: 'Enemy health', fmt: (n) => n.health, get: (n) => n.health },
+    shots: { label: 'Shots to kill', fmt: (n) => fmtInf(n.shotsToKill), get: (n) => n.shotsToKill },
+    seconds: { label: 'Seconds to kill', fmt: (n) => fmtSec(n.secondsToKill), get: (n) => n.secondsToKill },
+    taken: { label: 'Damage you take per hit', fmt: (n) => n.taken, get: (n) => n.taken },
+    hitsToDown: { label: 'Hits to take you down', fmt: (n) => fmtInf(n.hitsToDown), get: (n) => n.hitsToDown },
+  };
+  const fmtInf = (v) => (v === Infinity ? 'never' : String(v));
+  const fmtSec = (v) => (v === Infinity ? 'never' : v.toFixed(1) + ' s');
+  const fmtMult = (v) => '×' + (Math.round(v * 100) / 100).toString();
+  const fmtSigned = (v) => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v * 100) / 100);
+
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'style') e.style.cssText = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return e;
+  }
+
+  // ── Derived values ──────────────────────────────────────────────────────
+  let model = null;
+  let compareModel = null;
+
+  const world = (m) => (m.worlds[Math.min(state.world, m.worlds.length - 1)] || m.worlds[0]);
+
+  function modifierPicks(m) {
+    const picks = [];
+    for (const b of m.bundles) {
+      const n = state.stacks[b.name] || 0;
+      if (n > 0 && !b.randomizer) picks.push({ effects: b.effects, stacks: n });
+    }
+    const custom = state.custom.filter((c) => c.stat && isFinite(c.magnitude)).map((c) => ({ stat: c.stat, op: c.op, magnitude: Number(c.magnitude), custom: false }));
+    if (custom.length) picks.push({ effects: custom, stacks: 1 });
+    return picks;
+  }
+
+  function playerFor(m, totals) {
+    const weapon = m.weapons.find((w) => w.name === state.weapon) || m.weapons[0];
+    const weaponDamage = weapon && weapon.damage !== undefined ? weapon.damage : 1;
+    const fire = state.fireInterval || (m.player ? m.player.fireInterval : 0.1);
+    const hp = state.playerHealth || (m.player ? m.player.maxHealth : 100);
+    return Object.assign({ weapon, weaponDamage, baseFire: fire, baseHealth: hp }, B.playerNumbers(weaponDamage, fire, hp, totals));
+  }
+
+  function scalingOverridesFor(m, applyEdits) {
+    if (!applyEdits) return null;
+    const out = {};
+    for (const [name, e] of Object.entries(state.scalingEdits)) {
+      const base = m.scaling[name] || { health: [], damage: [] };
+      out[name] = { health: e.health ? B.parseCurve('curve ' + e.health) : base.health, damage: e.damage ? B.parseCurve('curve ' + e.damage) : base.damage };
+    }
+    return out;
+  }
+
+  /** Every enemy's numbers on one level of model m. applyEdits: what-if edits (only for the main dump). */
+  function compute(m, depth, floor, applyEdits, useOverride) {
+    const w = world(m);
+    const totals = B.statTotals(modifierPicks(m));
+    const player = playerFor(m, totals);
+    const level = B.resolveLevel(m, w, depth, floor, useOverride && state.overrideOn ? Number(state.overrideValue) : undefined);
+    const scalingOverrides = scalingOverridesFor(m, applyEdits);
+    const rows = m.enemies.map((enemy) => {
+      const n = B.enemyNumbers(m, w, level, enemy, {
+        totals, playerShot: player.shot, fireInterval: player.fireInterval, playerMaxHealth: player.maxHealth,
+        includeUnwired: state.includeUnwired, overrides: applyEdits ? (state.baseEdits[enemy.name] || {}) : {}, scalingOverrides,
+      });
+      return { enemy, n, here: B.appearances(level, enemy.name) };
+    });
+    return { w, totals, player, level, rows };
+  }
+
+  const appears = (here) => here.minion || here.guardianChance > 0 || here.boss;
+  const seriesColor = (name) => `var(--series-${(model.enemies.findIndex((e) => e.name === name) % 8) + 1})`;
+
+  // ── Header ──────────────────────────────────────────────────────────────
+  function fillDumpSelects() {
+    const names = Object.keys(dumps).sort();
+    const ds = $('dumpSelect');
+    const cs = $('compareSelect');
+    ds.replaceChildren(...names.map((n) => el('option', { value: n, text: n })));
+    cs.replaceChildren(el('option', { value: '', text: 'nothing' }), ...names.map((n) => el('option', { value: n, text: n })));
+    // A newer dump was published since the last visit: open it, compared with the one you were on.
+    const newest = names[names.length - 1] || null;
+    if (state.newest && newest !== state.newest && state.dump === state.newest && dumps[state.newest]) {
+      if (!state.compare) state.compare = state.newest;
+      state.dump = newest;
+    }
+    state.newest = newest;
+    if (!dumps[state.dump]) state.dump = newest;
+    if (state.compare && !dumps[state.compare]) state.compare = '';
+    ds.value = state.dump || '';
+    cs.value = state.compare;
+  }
+
+  function addDumpFiles(files) {
+    let last = null;
+    const pending = [...files].filter((f) => /\.txt$/i.test(f.name)).map((f) => f.text().then((text) => {
+      const name = f.name.replace(/\.txt$/i, '');
+      dumps[name] = text;
+      delete models[name];
+      last = name;
+      try {
+        const dropped = JSON.parse(localStorage.getItem(STORE + '.dropped') || '{}');
+        dropped[name] = text;
+        localStorage.setItem(STORE + '.dropped', JSON.stringify(dropped));
+      } catch (e) { /* storage full: keep for this session only */ }
+    }));
+    Promise.all(pending).then(() => { if (last) { state.dump = last; fillDumpSelects(); render(); } });
+  }
+
+  // ── Left column ─────────────────────────────────────────────────────────
+  function renderLevel(cur) {
+    const w = cur.w;
+    $('worldRow').style.display = model.worlds.length > 1 ? '' : 'none';
+    $('worldSelect').replaceChildren(...model.worlds.map((x, i) => el('option', { value: i, text: x.displayName })));
+    $('worldSelect').value = Math.min(state.world, model.worlds.length - 1);
+    $('depthInput').value = state.depth;
+
+    const L = cur.level;
+    $('floorButtons').replaceChildren(...Array.from({ length: L.floorsInDepth }, (_, i) => {
+      const f = i + 1;
+      const isBoss = f === L.floorsInDepth;
+      return el('button', {
+        type: 'button', class: 'small' + (f === state.floor ? ' on' : ''), text: isBoss ? 'Boss' : String(f),
+        title: isBoss ? `Floor ${f} (boss floor)` : `Floor ${f}`, onclick: () => { state.floor = f; render(); },
+      });
+    }));
+    $('overrideOn').checked = state.overrideOn;
+    $('overrideValue').value = state.overrideOn ? state.overrideValue : L.raw;
+    $('overrideValue').disabled = !state.overrideOn;
+
+    const d = L.difficulty;
+    $('levelFacts').replaceChildren(
+      el('dt', { text: 'Enemy difficulty' }), el('dd', {}, el('span', { class: 'big', text: +d.enemies.toFixed(2) })),
+      el('dt', { text: 'Maze / items' }), el('dd', { text: `${+d.maze.toFixed(2)} / ${+d.items.toFixed(2)}` }),
+      el('dt', { text: 'Depth' }), el('dd', { text: `${L.depthAsset}${L.isBossFloor ? ' · boss floor' : ''}` }),
+      el('dt', { text: 'Enemy profile' }), el('dd', { text: L.profileName || 'none' }),
+    );
+    const notes = [];
+    if (!L.curated) notes.push(`Depth ${state.depth} has no curated depth asset, so it's procedural. The game picks the enemy profile with the depth seed; the viewer uses the first one the pool allows.`);
+    if (L.hasFloorOverrides) notes.push('This depth has floor overrides; the viewer doesn\'t read them (their offsets and skips aren\'t counted).');
+    if (L.isBossFloor) notes.push('Boss floor: the boss room decides what fights here. The rows below show what the enemy profile would allow.');
+    if (state.overrideOn) notes.push('The difficulty is set directly: the table uses it, the chart and table view still use each floor\'s own difficulty.');
+    $('levelNotices').replaceChildren(...notes.map((t) => el('div', { class: 'notice', text: t })));
+  }
+
+  function renderPlayer(cur) {
+    const p = cur.player;
+    $('weaponSelect').replaceChildren(...model.weapons.map((w) => el('option', { value: w.name, text: `${w.displayName.trim()} (${w.damage ?? '?'} per shot)` })));
+    if (p.weapon) $('weaponSelect').value = p.weapon.name;
+    $('fireInterval').value = p.baseFire;
+    $('playerHealth').value = p.baseHealth;
+    $('fireInterval').classList.toggle('edited', !!state.fireInterval);
+    $('playerHealth').classList.toggle('edited', !!state.playerHealth);
+    $('playerFacts').replaceChildren(
+      el('dt', { text: 'Damage per shot' }), el('dd', { text: `${p.shot}${p.shot !== p.weaponDamage ? ` (base ${p.weaponDamage})` : ''}` }),
+      el('dt', { text: 'Shots per second' }), el('dd', { text: p.fireInterval === Infinity ? '0' : (1 / p.fireInterval).toFixed(2) }),
+      el('dt', { text: 'Max health' }), el('dd', { text: `${p.maxHealth}${p.maxHealth !== p.baseHealth ? ` (base ${p.baseHealth})` : ''}` }),
+    );
+  }
+
+  function effectChip(e) {
+    const info = B.STATS[e.stat];
+    const value = e.op === 'Add' ? fmtSigned(e.magnitude) : fmtMult(e.magnitude);
+    const label = info ? info.label : (e.stat || '?').replace(/([a-z])([A-Z])/g, '$1 $2');
+    let note = '';
+    let cls = 'chip';
+    if (e.custom) { note = ' (custom effect, not modelled)'; cls += ' muted'; }
+    else if (!info) { note = ' (not shown here)'; cls += ' muted'; }
+    else if (!info.wired) { note = ' (not applied in game yet)'; cls += ' warn'; }
+    return el('span', { class: cls, text: `${value} ${label}${note}` });
+  }
+
+  function renderModifiers(cur) {
+    const t = cur.totals;
+    $('totalsFacts').replaceChildren(...Object.entries(B.STATS).flatMap(([stat, info]) => {
+      const v = t[stat];
+      const parts = [];
+      if (v.add) parts.push(fmtSigned(v.add));
+      if (v.mult !== 1) parts.push(fmtMult(v.mult));
+      return [el('dt', { text: info.label }), el('dd', { class: parts.length ? '' : 'hint', text: parts.join(', ') || 'no change' })];
+    }));
+    $('includeUnwired').checked = state.includeUnwired;
+
+    const byName = Object.fromEntries(model.bundles.map((b) => [b.name, b]));
+    const list = [...model.bundles].sort((a, b) => a.displayName.localeCompare(b.displayName));
+    $('bundleList').replaceChildren(...list.map((b) => {
+      const n = state.stacks[b.name] || 0;
+      const max = b.maxStack > 0 ? b.maxStack : 99;
+      const set = (v) => { state.stacks[b.name] = Math.max(0, Math.min(max, v)); render(); };
+      const head = el('div', { class: 'row', style: 'justify-content:space-between; margin:0' },
+        el('span', { class: 'name', text: b.displayName.trim() || b.name, title: b.name }),
+        b.randomizer ? null : el('span', { class: 'stepper' },
+          el('button', { type: 'button', class: 'small', text: '−', 'aria-label': `Remove a stack of ${b.displayName}`, onclick: () => set(n - 1) }),
+          el('output', { text: n }),
+          el('button', { type: 'button', class: 'small', text: '+', 'aria-label': `Add a stack of ${b.displayName}`, onclick: () => set(n + 1) })));
+      const body = [];
+      if (b.description) body.push(el('div', { class: 'desc', text: b.description }));
+      if (b.randomizer) {
+        body.push(el('div', { class: 'desc', text: 'Grants one of these at random (its own effects are never used). Add the one you got:' }));
+        body.push(el('div', { class: 'effects' }, b.subBundles.map((s) => el('button', {
+          type: 'button', class: 'small', text: `+ ${(byName[s] && byName[s].displayName.trim()) || s}`,
+          onclick: () => { state.stacks[s] = (state.stacks[s] || 0) + 1; render(); },
+        }))));
+      } else {
+        body.push(el('div', { class: 'effects' }, b.effects.length ? b.effects.map(effectChip) : el('span', { class: 'chip muted', text: 'no stat effects' })));
+      }
+      if (b.maxStack > 0) body.push(el('div', { class: 'desc', text: `Stacks up to ${b.maxStack}` }));
+      return el('div', { class: 'bundle' }, head, body);
+    }));
+
+    $('customList').replaceChildren(...state.custom.map((c, i) => el('div', { class: 'row' },
+      el('select', { onchange: (ev) => { c.stat = ev.target.value; render(); } },
+        Object.entries(B.STATS).map(([s, info]) => { const o = el('option', { value: s, text: info.label }); if (s === c.stat) o.selected = true; return o; })),
+      el('select', { onchange: (ev) => { c.op = ev.target.value; render(); } },
+        ['Add', 'Multiply'].map((op) => { const o = el('option', { value: op, text: op === 'Add' ? '+' : '×' }); if (op === c.op) o.selected = true; return o; })),
+      el('input', { type: 'number', step: '0.05', value: c.magnitude, onchange: (ev) => { c.magnitude = parseFloat(ev.target.value); render(); } }),
+      el('button', { type: 'button', class: 'small', text: 'Remove', onclick: () => { state.custom.splice(i, 1); render(); } }))));
+  }
+
+  // ── Enemy table ─────────────────────────────────────────────────────────
+  function hereTags(here) {
+    const tags = [];
+    if (here.minion) tags.push(el('span', { class: 'tag', text: 'minion' }));
+    if (here.guardianChance > 0) tags.push(el('span', { class: 'tag', text: here.guardianChance >= 0.999 ? 'guardian' : `guardian ${Math.round(here.guardianChance * 100)}%` }));
+    if (here.boss) tags.push(el('span', { class: 'tag', text: 'boss' }));
+    return tags.length ? tags : [el('span', { class: 'hint', text: '—' })];
+  }
+
+  function baseInput(enemyName, field, value, original) {
+    const edits = state.baseEdits[enemyName] || {};
+    const isEdited = edits[field] !== undefined;
+    return el('input', {
+      type: 'number', min: '0', step: '1', value, class: isEdited ? 'edited' : '', style: 'width:60px',
+      title: isEdited ? `Edited (dump value ${original}). Clear the box to reset.` : 'Base value from the dump',
+      'aria-label': `${enemyName} base ${field}`,
+      onchange: (ev) => {
+        const v = ev.target.value === '' ? undefined : parseFloat(ev.target.value);
+        state.baseEdits[enemyName] = Object.assign({}, edits, { [field]: v === original ? undefined : v });
+        render();
+      },
+    });
+  }
+
+  function was(curValue, oldValue, fmt) {
+    if (oldValue === undefined || oldValue === curValue) return null;
+    return el('span', { class: 'was', text: `was ${fmt ? fmt(oldValue) : oldValue}` });
+  }
+
+  function renderTable(cur, cmp) {
+    const L = cur.level;
+    $('tableTitle').textContent = `Enemies on depth ${state.depth}, ${L.isBossFloor ? 'boss floor' : 'floor ' + state.floor}`;
+    const notices = [];
+    if (!model.hasDefaults && model.borrowedFrom) notices.push(`This dump has no class defaults or modifiers, so base values, weapons and modifiers come from ${model.borrowedFrom}.`);
+    if (!model.hasDefaults && !model.borrowedFrom) notices.push('This dump has no class defaults: regenerate it with -Report to get enemy base health and damage.');
+    if (compareModel) notices.push(`Comparing with ${state.compare}: "was" shows its value where it differs (with the same modifiers and player inputs, without what-if edits).`);
+    $('defaultsNotice').replaceChildren(...notices.map((t) => el('div', { class: 'notice', text: t })));
+
+    const sorted = [...cur.rows].sort((a, b) => (appears(b.here) - appears(a.here)) || a.enemy.displayName.localeCompare(b.enemy.displayName));
+    const cmpRows = cmp ? Object.fromEntries(cmp.rows.map((r) => [r.enemy.name, r])) : {};
+    const head = el('tr', {},
+      el('th', { text: 'Enemy' }), el('th', { text: 'Spawns here as' }), el('th', { text: 'Scaling' }),
+      el('th', { text: 'Health: base → scaled' }), el('th', { class: 'num', text: 'Shots to kill' }),
+      el('th', { text: 'Hit on you: base → scaled → after modifiers' }), el('th', { class: 'num', text: 'Hits to take you down' }));
+    const body = sorted.map(({ enemy, n, here }) => {
+      const c = cmpRows[enemy.name] && cmpRows[enemy.name].n;
+      const edits = state.baseEdits[enemy.name] || {};
+      const healthChain = el('span', { class: 'chain' },
+        baseInput(enemy.name, 'health', n.baseHealth, enemy.health),
+        el('span', { class: 'arrow', text: '→' }), el('strong', { text: n.health }));
+      const unwiredHealth = state.includeUnwired && n.health !== n.scaledHealth ? el('span', { class: 'sub', text: `${n.scaledHealth} before Enemy max health modifiers` }) : null;
+      const damageChain = el('span', { class: 'chain' },
+        baseInput(enemy.name, 'damage', n.baseDamage, enemy.damage),
+        el('span', { class: 'arrow', text: '→' }), String(n.scaledDamage),
+        el('span', { class: 'arrow', text: '→' }), el('strong', { text: n.taken }));
+      const dealtNote = n.dealt !== n.scaledDamage ? el('span', { class: 'sub', text: `enemy deals ${n.dealt}, you take ${n.taken}` }) : null;
+      const editedScaling = state.scalingEdits[n.scalingName];
+      return el('tr', { class: appears(here) ? '' : 'absent' },
+        el('td', {}, el('span', { class: 'swatch', style: `background:${seriesColor(enemy.name)}` }), enemy.displayName, el('span', { class: 'sub', text: enemy.name })),
+        el('td', {}, hereTags(here)),
+        el('td', {}, el('span', { class: editedScaling ? 'edited' : '', text: n.scalingName || 'none' }),
+          el('span', { class: 'sub', text: `health ${fmtMult(n.healthMult)}, damage ${fmtMult(n.damageMult)}` })),
+        el('td', {}, healthChain, unwiredHealth, was(n.health, c && c.health), edits.health !== undefined ? el('span', { class: 'sub edited', text: `dump: ${enemy.health}` }) : null),
+        el('td', { class: 'num' }, el('strong', { text: fmtInf(n.shotsToKill) }), el('span', { class: 'sub', text: fmtSec(n.secondsToKill) }), was(n.shotsToKill, c && c.shotsToKill, fmtInf)),
+        el('td', {}, damageChain, dealtNote, was(n.taken, c && c.taken), edits.damage !== undefined ? el('span', { class: 'sub edited', text: `dump: ${enemy.damage}` }) : null),
+        el('td', { class: 'num' }, el('strong', { text: fmtInf(n.hitsToDown) }), was(n.hitsToDown, c && c.hitsToDown, fmtInf)));
+    });
+    $('enemyTable').replaceChildren(el('thead', {}, head), el('tbody', {}, body));
+  }
+
+  // ── Chart ───────────────────────────────────────────────────────────────
+  /** Every floor of depths 1..max(curated depths, current depth), computed once per render. */
+  function sweep() {
+    const w = world(model);
+    const maxDepth = Math.max(w.curated.length || 5, state.depth);
+    const points = [];
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      const first = compute(model, depth, 1, true, false);
+      for (let floor = 1; floor <= first.level.floorsInDepth; floor++) {
+        const c = floor === 1 ? first : compute(model, depth, floor, true, false);
+        points.push({ depth, floor, boss: c.level.isBossFloor, rows: Object.fromEntries(c.rows.map((r) => [r.enemy.name, r])) });
+      }
+    }
+    return points;
+  }
+
+  function defaultVisible(points) {
+    // Enemies that spawn somewhere in the sweep; the rest start hidden.
+    return model.enemies.filter((e) => points.some((p) => appears(p.rows[e.name].here))).map((e) => e.name);
+  }
+
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
+    return 10 * p;
+  }
+
+  function renderChart(points) {
+    const metric = METRICS[state.metric] || METRICS.health;
+    $('metricSelect').replaceChildren(...Object.entries(METRICS).map(([k, m]) => el('option', { value: k, text: m.label })));
+    $('metricSelect').value = state.metric;
+    $('chartHint').textContent = 'Every floor of every depth with the current modifiers and edits. Lines skip floors where the enemy doesn\'t spawn.';
+
+    const hidden = new Set(state.hidden);
+    const relevant = defaultVisible(points);
+    const shown = model.enemies.filter((e) => !hidden.has(e.name) && (relevant.includes(e.name) || state.hidden.includes('!' + e.name)));
+    // Legend: every enemy; clicking toggles. "!name" marks an enemy the user turned on although it never spawns.
+    $('legend').replaceChildren(...model.enemies.map((e) => {
+      const on = shown.includes(e);
+      return el('button', {
+        type: 'button', class: on ? '' : 'off', 'aria-pressed': on ? 'true' : 'false',
+        onclick: () => {
+          const h = new Set(state.hidden);
+          if (on) { h.add(e.name); h.delete('!' + e.name); } else { h.delete(e.name); if (!relevant.includes(e.name)) h.add('!' + e.name); }
+          state.hidden = [...h];
+          render();
+        },
+      }, el('span', { class: 'swatch', style: `background:${seriesColor(e.name)}` }), e.displayName + (relevant.includes(e.name) ? '' : ' (never spawns)'));
+    }));
+
+    const svg = $('chart');
+    const W = svg.clientWidth || 800;
+    const H = svg.clientHeight || 340;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const m = { l: 44, r: 16, t: 26, b: 28 };
+    const iw = W - m.l - m.r;
+    const ih = H - m.t - m.b;
+    const x = (i) => m.l + (points.length <= 1 ? iw / 2 : (i / (points.length - 1)) * iw);
+    // Only floors where the enemy spawns are plotted.
+    const value = (p, e) => { const r = p.rows[e.name]; return appears(r.here) || !relevant.includes(e.name) ? metric.get(r.n) : null; };
+    let maxV = 0;
+    for (const p of points) for (const e of shown) { const v = value(p, e); if (v !== null && isFinite(v)) maxV = Math.max(maxV, v); }
+    const top = niceMax(maxV * 1.05);
+    const y = (v) => m.t + ih - (v / top) * ih;
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+    const nodes = [];
+
+    // Current floor band.
+    const ci = points.findIndex((p) => p.depth === state.depth && p.floor === state.floor);
+    if (ci >= 0) {
+      const half = points.length > 1 ? iw / (points.length - 1) / 2 : 10;
+      nodes.push(s('rect', { x: x(ci) - half, y: m.t, width: half * 2, height: ih, fill: 'var(--surface-2)' }));
+    }
+    // Grid and y labels.
+    for (let k = 0; k <= 4; k++) {
+      const v = (top / 4) * k;
+      nodes.push(s('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1 }));
+      nodes.push(s('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, +v.toFixed(2)));
+    }
+    // Depth separators and labels.
+    points.forEach((p, i) => {
+      if (p.floor === 1) {
+        if (i > 0) nodes.push(s('line', { x1: (x(i) + x(i - 1)) / 2, x2: (x(i) + x(i - 1)) / 2, y1: m.t - 18, y2: m.t + ih, stroke: 'var(--border)', 'stroke-width': 1 }));
+        nodes.push(s('text', { x: x(i), y: m.t - 10, 'text-anchor': 'start' }, `Depth ${p.depth}`));
+      }
+      nodes.push(s('text', { x: x(i), y: H - 10, 'text-anchor': 'middle' }, p.boss ? 'B' : String(p.floor)));
+    });
+    // Lines.
+    for (const e of shown) {
+      let d = '';
+      let pen = false;
+      points.forEach((p, i) => {
+        const v = value(p, e);
+        if (v === null || !isFinite(v)) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+        pen = true;
+      });
+      if (d) nodes.push(s('path', { d, fill: 'none', stroke: seriesColor(e.name), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      // Lone points (one floor between gaps) still show as a marker.
+      points.forEach((p, i) => {
+        const v = value(p, e);
+        if (v === null || !isFinite(v)) return;
+        const prev = i > 0 ? value(points[i - 1], e) : null;
+        const next = i < points.length - 1 ? value(points[i + 1], e) : null;
+        if ((prev === null || !isFinite(prev)) && (next === null || !isFinite(next))) {
+          nodes.push(s('circle', { cx: x(i), cy: y(v), r: 4, fill: seriesColor(e.name), stroke: 'var(--surface-1)', 'stroke-width': 2 }));
+        }
+      });
+    }
+    const hover = s('g', {});
+    nodes.push(hover);
+    nodes.push(s('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', 'data-hit': '1' }));
+    svg.replaceChildren(...nodes);
+
+    const tip = $('tooltip');
+    const hit = svg.querySelector('[data-hit]');
+    const show = (i) => {
+      const p = points[i];
+      hover.replaceChildren(s('line', { x1: x(i), x2: x(i), y1: m.t, y2: m.t + ih, stroke: 'var(--text-secondary)', 'stroke-width': 1 }));
+      const rows = shown.map((e) => ({ e, v: value(p, e) })).filter((r) => r.v !== null);
+      for (const r of rows) if (isFinite(r.v)) hover.append(s('circle', { cx: x(i), cy: y(r.v), r: 4.5, fill: seriesColor(r.e.name), stroke: 'var(--surface-1)', 'stroke-width': 2 }));
+      rows.sort((a, b) => b.v - a.v);
+      tip.replaceChildren(
+        el('div', { class: 't-head', text: `Depth ${p.depth}, ${p.boss ? 'boss floor' : 'floor ' + p.floor} · ${metric.label}` }),
+        ...(rows.length ? rows.map((r) => el('div', { class: 't-row' },
+          el('strong', { text: metric.fmt(p.rows[r.e.name].n) }),
+          el('span', { class: 'swatch', style: `background:${seriesColor(r.e.name)}` }), r.e.displayName)) : [el('div', { class: 'hint', text: 'Nothing shown spawns here' })]));
+      tip.style.display = 'block';
+      const wrap = $('chartWrap').getBoundingClientRect();
+      const px = (x(i) / W) * wrap.width;
+      tip.style.left = Math.min(wrap.width - tip.offsetWidth - 4, px + 12) + 'px';
+      tip.style.top = '8px';
+    };
+    const nearest = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const sx = ((ev.clientX - r.left) / r.width) * W;
+      let best = 0;
+      points.forEach((_, i) => { if (Math.abs(x(i) - sx) < Math.abs(x(best) - sx)) best = i; });
+      return best;
+    };
+    hit.addEventListener('pointermove', (ev) => show(nearest(ev)));
+    hit.addEventListener('pointerleave', () => { hover.replaceChildren(); tip.style.display = 'none'; });
+    hit.addEventListener('click', (ev) => { const p = points[nearest(ev)]; state.depth = p.depth; state.floor = p.floor; render(); });
+  }
+
+  // ── Table view ──────────────────────────────────────────────────────────
+  function renderGrid(points) {
+    const metric = METRICS[state.metric] || METRICS.health;
+    if (!model.enemies.some((e) => e.name === state.gridEnemy)) {
+      const firstRelevant = defaultVisible(points)[0];
+      state.gridEnemy = firstRelevant || (model.enemies[0] && model.enemies[0].name);
+    }
+    $('gridEnemy').replaceChildren(...model.enemies.map((e) => el('option', { value: e.name, text: e.displayName })));
+    $('gridEnemy').value = state.gridEnemy;
+    const maxFloors = Math.max(...points.map((p) => p.floor));
+    const depths = [...new Set(points.map((p) => p.depth))];
+    const head = el('tr', {}, el('th', { text: metric.label }), ...Array.from({ length: maxFloors }, (_, i) => el('th', { class: 'num', text: `Floor ${i + 1}` })));
+    const rows = depths.map((depth) => el('tr', {}, el('th', { text: `Depth ${depth}` }), ...Array.from({ length: maxFloors }, (_, i) => {
+      const p = points.find((q) => q.depth === depth && q.floor === i + 1);
+      if (!p) return el('td', {});
+      const r = p.rows[state.gridEnemy];
+      const cls = [appears(r.here) ? '' : 'absent', depth === state.depth && p.floor === state.floor ? 'current' : ''].join(' ').trim();
+      return el('td', {
+        class: cls, title: `Depth ${depth}, ${p.boss ? 'boss floor' : 'floor ' + p.floor}${appears(r.here) ? '' : ' (doesn\'t spawn here)'}`,
+        onclick: () => { state.depth = depth; state.floor = p.floor; render(); },
+      }, String(metric.fmt(r.n)), p.boss ? el('span', { class: 'sub', text: 'boss' }) : null);
+    })));
+    $('gridTable').replaceChildren(el('thead', {}, head), el('tbody', {}, rows));
+  }
+
+  // ── Curve editor ────────────────────────────────────────────────────────
+  function renderCurves() {
+    const used = [...new Set(model.enemies.map((e) => e.scaling).filter(Boolean))].sort();
+    $('curveList').replaceChildren(...used.map((name) => {
+      const base = model.scaling[name] || { health: [], damage: [] };
+      const edits = state.scalingEdits[name] || {};
+      const users = model.enemies.filter((e) => e.scaling === name).map((e) => e.displayName).join(', ');
+      const row = (field, label) => {
+        const original = B.formatCurve(base[field]);
+        const current = edits[field] !== undefined ? edits[field] : original;
+        const input = el('input', {
+          type: 'text', value: current, class: edits[field] !== undefined ? 'edited' : '', 'aria-label': `${name} ${label} curve`,
+          onchange: (ev) => {
+            const text = ev.target.value.trim();
+            const valid = text === '(empty)' || text === '' || B.parseCurve('curve ' + text).length > 0;
+            ev.target.classList.toggle('invalid', !valid);
+            if (!valid) return;
+            const e = Object.assign({}, state.scalingEdits[name]);
+            const normalized = text === '' ? '(empty)' : text;
+            if (normalized === original) delete e[field]; else e[field] = normalized;
+            if (Object.keys(e).length) state.scalingEdits[name] = e; else delete state.scalingEdits[name];
+            render();
+          },
+        });
+        return el('div', { class: 'curve-row' }, el('span', { text: label }), input,
+          edits[field] !== undefined ? el('button', { type: 'button', class: 'small', text: 'Reset', onclick: () => { const e = Object.assign({}, state.scalingEdits[name]); delete e[field]; if (Object.keys(e).length) state.scalingEdits[name] = e; else delete state.scalingEdits[name]; render(); } }) : el('span'));
+      };
+      const copy = () => {
+        const lit = (v) => (Number.isInteger(v) ? `${v}.f` : `${v}f`);
+        const keysOf = (field) => {
+          const text = edits[field] !== undefined ? edits[field] : B.formatCurve(base[field]);
+          return B.parseCurve('curve ' + text).map(([kx, ky]) => `{${lit(kx)}, ${lit(ky)}}`).join(', ');
+        };
+        const cpp = [['health', 'HealthByDifficulty'], ['damage', 'DamageByDifficulty']]
+          .map(([f, prop]) => `SetKeys(Config->${prop}, { ${keysOf(f)} });`).join('\n');
+        navigator.clipboard.writeText(`// ${name}\n${cpp}`).then(() => { copyBtn.textContent = 'Copied'; setTimeout(() => { copyBtn.textContent = 'Copy C++'; }, 1200); });
+      };
+      const copyBtn = el('button', { type: 'button', class: 'small', text: 'Copy C++', onclick: copy });
+      return el('div', { class: 'bundle' },
+        el('div', { class: 'row', style: 'justify-content:space-between; margin:0' },
+          el('span', {}, el('span', { class: 'name', text: name }), el('span', { class: 'sub', text: `Used by ${users}` })), copyBtn),
+        row('health', 'Health'), row('damage', 'Damage'));
+    }));
+  }
+
+  // ── Render ──────────────────────────────────────────────────────────────
+  function render() {
+    model = withDefaults(state.dump);
+    $('empty').style.display = model ? 'none' : '';
+    $('layout').style.display = model ? '' : 'none';
+    if (!model) { save(); return; }
+    if (!model.worlds.length) {
+      $('empty').style.display = '';
+      $('empty').textContent = 'This dump has no world config (OMFWorldConfig), so there is nothing to resolve.';
+      $('layout').style.display = 'none';
+      return;
+    }
+    compareModel = state.compare && state.compare !== state.dump ? withDefaults(state.compare) : null;
+    state.depth = Math.max(1, Math.round(state.depth) || 1);
+    const probe = B.resolveLevel(model, world(model), state.depth, 1);
+    state.floor = Math.min(Math.max(1, state.floor), probe.floorsInDepth);
+
+    const cur = compute(model, state.depth, state.floor, true, true);
+    const cmp = compareModel && compareModel.worlds.length ? compute(compareModel, state.depth, state.floor, false, true) : null;
+    renderLevel(cur);
+    renderPlayer(cur);
+    renderModifiers(cur);
+    renderTable(cur, cmp);
+    const points = sweep();
+    renderChart(points);
+    renderGrid(points);
+    renderCurves();
+    save();
+  }
+
+  // ── Wiring ──────────────────────────────────────────────────────────────
+  $('dumpSelect').addEventListener('change', (e) => { state.dump = e.target.value; render(); });
+  $('compareSelect').addEventListener('change', (e) => { state.compare = e.target.value; render(); });
+  $('openBtn').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', (e) => addDumpFiles(e.target.files));
+  $('worldSelect').addEventListener('change', (e) => { state.world = Number(e.target.value); render(); });
+  $('depthInput').addEventListener('change', (e) => { state.depth = parseInt(e.target.value, 10) || 1; render(); });
+  $('depthDown').addEventListener('click', () => { state.depth = Math.max(1, state.depth - 1); render(); });
+  $('depthUp').addEventListener('click', () => { state.depth += 1; render(); });
+  $('overrideOn').addEventListener('change', (e) => {
+    state.overrideOn = e.target.checked;
+    if (state.overrideOn) state.overrideValue = parseFloat($('overrideValue').value) || 0;
+    render();
+  });
+  $('overrideValue').addEventListener('change', (e) => { state.overrideValue = parseFloat(e.target.value) || 0; render(); });
+  $('weaponSelect').addEventListener('change', (e) => { state.weapon = e.target.value; render(); });
+  $('fireInterval').addEventListener('change', (e) => {
+    const v = parseFloat(e.target.value);
+    state.fireInterval = v > 0 && (!model.player || v !== model.player.fireInterval) ? v : null;
+    render();
+  });
+  $('playerHealth').addEventListener('change', (e) => {
+    const v = parseFloat(e.target.value);
+    state.playerHealth = v > 0 && (!model.player || v !== model.player.maxHealth) ? v : null;
+    render();
+  });
+  $('includeUnwired').addEventListener('change', (e) => { state.includeUnwired = e.target.checked; render(); });
+  $('addCustom').addEventListener('click', () => { state.custom.push({ stat: 'PlayerDamageDealt', op: 'Multiply', magnitude: 1.2 }); render(); });
+  $('metricSelect').addEventListener('change', (e) => { state.metric = e.target.value; render(); });
+  $('gridEnemy').addEventListener('change', (e) => { state.gridEnemy = e.target.value; render(); });
+  $('resetAll').addEventListener('click', () => {
+    const keep = { dump: state.dump, compare: state.compare, newest: state.newest };
+    state = Object.assign(defaultState(), keep);
+    render();
+  });
+  $('themeBtn').addEventListener('click', () => {
+    const rootEl = document.documentElement;
+    const dark = rootEl.dataset.theme ? rootEl.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    rootEl.dataset.theme = dark ? 'light' : 'dark';
+    localStorage.setItem(STORE + '.theme', rootEl.dataset.theme);
+    render();
+  });
+  const savedTheme = localStorage.getItem(STORE + '.theme');
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+
+  const rootEl = $('root');
+  rootEl.addEventListener('dragover', (e) => { e.preventDefault(); rootEl.classList.add('drop'); });
+  rootEl.addEventListener('dragleave', (e) => { if (e.target === rootEl) rootEl.classList.remove('drop'); });
+  rootEl.addEventListener('drop', (e) => { e.preventDefault(); rootEl.classList.remove('drop'); addDumpFiles(e.dataTransfer.files); });
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); });
+
+  fillDumpSelects();
+  render();
+};
+</script>
+<script>
+// The published page only has dumps.enc.js: AES-256-GCM with a PBKDF2-SHA256 key from the password
+// (Encrypt-Dumps.cjs). Decrypted here in the browser; the password never leaves it.
+(function () {
+  'use strict';
+  const enc = window.OMF_DUMPS_ENC;
+  const plainDumps = window.OMF_DUMPS && Object.keys(window.OMF_DUMPS).length > 0;
+  if (!enc || plainDumps) { window.OMFStartViewer(); return; }
+
+  const $ = (id) => document.getElementById(id);
+  const root = $('root');
+  const keyStore = 'omf.balanceViewer.key.' + enc.salt;
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+
+  async function deriveKey(password) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(enc.salt), iterations: enc.iterations }, base, 256);
+    return new Uint8Array(bits);
+  }
+  async function decrypt(rawKey) {
+    const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(enc.iv) }, key, fromB64(enc.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  function open(dumps) {
+    window.OMF_DUMPS = dumps;
+    root.classList.remove('locked');
+    $('lockBtn').hidden = !localStorage.getItem(keyStore);
+    window.OMFStartViewer();
+  }
+
+  $('lockBtn').addEventListener('click', () => { localStorage.removeItem(keyStore); location.reload(); });
+  $('lockForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = $('lockButton');
+    button.disabled = true;
+    $('lockError').textContent = '';
+    try {
+      const rawKey = await deriveKey($('lockPassword').value);
+      const dumps = await decrypt(rawKey);
+      if ($('lockRemember').checked) localStorage.setItem(keyStore, toB64(rawKey));
+      open(dumps);
+    } catch (err) {
+      $('lockError').textContent = 'Wrong password.';
+      $('lockPassword').select();
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  const saved = localStorage.getItem(keyStore);
+  root.classList.add('locked');
+  if (saved) {
+    decrypt(fromB64(saved)).then(open, () => localStorage.removeItem(keyStore)); // the password changed since
+  }
+})();
+</script>
+</body>
+</html>
